@@ -108,6 +108,7 @@ export const courses = pgTable(
     quoteAuthor: text("quoteAuthor").default("Bác Hồ"),
     assignmentCount: integer("assignmentCount").notNull().default(0),
     showDebt: boolean("showDebt").notNull().default(false),
+    showStreak: boolean("showStreak").notNull().default(true),
     customRatingThresholds: boolean("customRatingThresholds")
       .notNull()
       .default(false),

@@ -1,10 +1,46 @@
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
-import { eq, desc, inArray, and } from "drizzle-orm";
+import { eq, desc, inArray, and, count } from "drizzle-orm";
 
 export type CourseWithThresholds = typeof schema.courses.$inferSelect & {
   ratingThresholds?: typeof schema.ratingThresholds.$inferSelect | null;
 };
+
+export function calculateCurrentStreak(
+  submittedDates: Date[],
+  now: Date = new Date(),
+): number {
+  if (!submittedDates.length) return 0;
+
+  const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+  const activeDays = new Set(
+    submittedDates
+      .filter((d) => !Number.isNaN(d.getTime()))
+      .map((d) => dayKey(d)),
+  );
+
+  const cursor = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  const todayKey = dayKey(cursor);
+  const yesterday = new Date(cursor);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const yesterdayKey = dayKey(yesterday);
+
+  if (!activeDays.has(todayKey)) {
+    if (!activeDays.has(yesterdayKey)) {
+      return 0;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+
+  let streak = 0;
+  while (activeDays.has(dayKey(cursor))) {
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return streak;
+}
 
 export interface LeaderboardUserEntry {
   id: number;
@@ -16,9 +52,12 @@ export interface LeaderboardUserEntry {
     rating: number;
     quizzesCompleted: number;
     debt: number;
+    streak: number;
+    courseCompleted: boolean;
     quote: string | null;
     quoteAuthor: string | null;
     showDebt: boolean;
+    showStreak: boolean;
     assignmentCount: number;
     customRatingThresholds: boolean;
     ratingThresholds: typeof schema.ratingThresholds.$inferSelect | null;
@@ -79,6 +118,13 @@ export async function calculateCourseRanking(
         inArray(schema.users.studentId, filterStudentIds),
       )
     : eq(schema.questions.courseId, realCourse.id);
+
+  // Get total question count for this course (to detect course completion per student)
+  const [questionCountRow] = await db
+    .select({ value: count() })
+    .from(schema.questions)
+    .where(eq(schema.questions.courseId, realCourse.id));
+  const totalCourseQuestions = Number(questionCountRow?.value ?? 0);
 
   // Get last 5 recent submissions for the course (optionally filtered by student IDs)
   const recentSubmissions = await db
@@ -146,6 +192,15 @@ export async function calculateCourseRanking(
       const debt = isDebtValid
         ? Math.max(0, realCourse.assignmentCount - quizzesCompleted)
         : 0;
+      const courseCompleted =
+        totalCourseQuestions > 0 && quizzesCompleted >= totalCourseQuestions;
+      const showStreak = realCourse.showStreak ?? true;
+      const streak =
+        showStreak && !courseCompleted
+          ? calculateCurrentStreak(
+              user.courseQuizzes.map((q) => new Date(q.submittedAt)),
+            )
+          : 0;
 
       return {
         id: parseInt(user.studentId), // Canvas user ID as number
@@ -157,9 +212,12 @@ export async function calculateCourseRanking(
           rating: Math.round(averageRating), // Weighted average rating across all topics
           quizzesCompleted, // Number of completed quizzes
           debt, // Number of assignments not completed
+          streak, // Current consecutive active days in this course
+          courseCompleted, // True when user has completed every quiz in this course
           quote: realCourse.quote, // Course quote
           quoteAuthor: realCourse.quoteAuthor,
           showDebt: realCourse.showDebt,
+          showStreak,
           assignmentCount: realCourse.assignmentCount,
           customRatingThresholds: realCourse.customRatingThresholds || false,
           ratingThresholds: realCourse.customRatingThresholds

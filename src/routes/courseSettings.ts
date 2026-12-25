@@ -58,12 +58,14 @@ export const courseSettingsRoute = new Elysia({ prefix: "/api/admin/courses" })
         quote,
         quoteAuthor,
         showDebt,
+        showStreak,
         customRatingThresholds,
         thresholds,
       } = body as {
         quote?: string;
         quoteAuthor?: string;
         showDebt?: boolean;
+        showStreak?: boolean;
         customRatingThresholds?: boolean;
         thresholds?: {
           newbieThreshold: number;
@@ -115,6 +117,7 @@ export const courseSettingsRoute = new Elysia({ prefix: "/api/admin/courses" })
       if (quote !== undefined) updateData.quote = quote;
       if (quoteAuthor !== undefined) updateData.quoteAuthor = quoteAuthor;
       if (showDebt !== undefined) updateData.showDebt = showDebt;
+      if (showStreak !== undefined) updateData.showStreak = showStreak;
       if (customRatingThresholds !== undefined) {
         updateData.customRatingThresholds = customRatingThresholds;
       }

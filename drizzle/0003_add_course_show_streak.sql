@@ -1,0 +1,1 @@
+ALTER TABLE "courses" ADD COLUMN "showStreak" boolean DEFAULT true NOT NULL;
