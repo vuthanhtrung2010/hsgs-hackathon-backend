@@ -205,6 +205,89 @@ export const userRoutes = new Elysia({ prefix: "/api/users" })
     }
   })
 
+  .get(
+    "/details/:userId/unsolved",
+    async ({ params: { userId }, set }) => {
+      try {
+        const users = await db.query.users.findMany({
+          where: eq(schema.users.studentId, userId),
+          with: {
+            quizzes: {
+              with: {
+                question: true,
+              },
+            },
+          },
+        });
+
+        if (!users.length) {
+          set.status = 404;
+          return { error: "User not found" };
+        }
+
+        const courseIds = [...new Set(users.map((u) => u.courseId))];
+        const solvedQuestionIds = new Set(
+          users.flatMap((u) => u.quizzes.map((q) => q.questionId)),
+        );
+
+        const [allQuestions, courses] = await Promise.all([
+          courseIds.length > 0
+            ? db.query.questions.findMany({
+                where: inArray(schema.questions.courseId, courseIds),
+                orderBy: [
+                  asc(schema.questions.courseId),
+                  asc(schema.questions.rating),
+                ],
+              })
+            : Promise.resolve([]),
+          courseIds.length > 0
+            ? db.query.courses.findMany({
+                where: inArray(schema.courses.id, courseIds),
+              })
+            : Promise.resolve([]),
+        ]);
+
+        const courseMap = new Map(courses.map((c) => [c.id, c.name]));
+        const canvasBaseUrl = process.env.CANVAS_BASE_URL || "";
+
+        const unsolved = allQuestions
+          .filter((q) => !solvedQuestionIds.has(q.id))
+          .map((q) => ({
+            id: q.id,
+            quizId: q.quizId,
+            quizName: q.lesson || q.quizName,
+            courseId: q.courseId,
+            courseName: courseMap.get(q.courseId) || `Course ${q.courseId}`,
+            types: q.types,
+            rating: Math.round(q.rating),
+            submissionCount: q.submissionCount,
+            canvasUrl: `${canvasBaseUrl}/courses/${q.courseId}/quizzes/${q.quizId}`,
+          }));
+
+        const totalQuestions = allQuestions.length;
+        const solvedCount = totalQuestions - unsolved.length;
+
+        return {
+          success: true,
+          unsolved,
+          courses: courseIds
+            .map((id) => ({
+              id,
+              name: courseMap.get(id) || `Course ${id}`,
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          total: unsolved.length,
+          solvedCount,
+          totalQuestions,
+        };
+      } catch (error) {
+        console.error("Error fetching unsolved exercises:", error);
+        set.status = 500;
+        return { error: "Internal server error" };
+      }
+    },
+  )
+
   .get("/details/:userId", async ({ params: { userId } }) => {
     try {
       // Get user data across all courses
