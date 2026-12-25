@@ -1,202 +1,213 @@
 # HSGS Hackathon Backend
 
-A TypeScript backend API using ElysiaJS, Prisma ORM, and PostgreSQL for managing student quiz submissions and ELO-based rating system.
+Backend API for student quiz submission tracking, Canvas LMS synchronization, and dynamic ELO rating calculation. Built with ElysiaJS, Drizzle ORM, and Bun.
 
 ## Features
 
-- **ELO Rating System**: Dynamic rating calculation for both users and questions
-- **Multi-Course Support**: Support for multiple Canvas courses
-- **Cluster-based Learning**: Organized by subject clusters (ART, BUSINESS, etc.)
-- **Real-time Sync**: Automatic and manual synchronization with Canvas LMS
-- **Problem Recommendations**: AI-powered problem recommendations based on user performance
-- **RESTful API**: Clean, documented endpoints for frontend integration
+- Dynamic ELO Rating Engine: Calculates adaptive skill ratings for students and difficulty ratings for quiz questions based on submission outcomes.
+- Canvas LMS Integration: Automated scheduled synchronization via cron and on-demand manual sync for course enrollments, quizzes, and student submissions.
+- Course and Cohort Management: Supports multiple Canvas courses, custom motivational quotes, debt tracking, and course-specific rating thresholds.
+- Sub-Leaderboards: Custom grouping of students into targeted cohorts with isolated leaderboards.
+- Authentication: Secure session management via Better Auth, supporting email/password sign-in and cookie-based authorization for administrative routes.
+- Problem Recommendations: Skill-gap analysis matching students with unsolved questions tailored to their cluster rating.
 
 ## Tech Stack
 
-- **Runtime**: Bun
-- **Framework**: ElysiaJS
-- **Database**: PostgreSQL with Prisma ORM
-- **External API**: Canvas LMS Integration
-- **Scheduling**: node-cron for automatic sync
+- Runtime: Bun
+- Web Framework: ElysiaJS with `@elysiajs/cors`
+- Database: PostgreSQL with Drizzle ORM and `bun:sql` driver
+- Authentication: Better Auth with Drizzle PostgreSQL adapter
+- Task Scheduling: `node-cron`
+- Data Validation: Zod
 
-## Quick Start
+## Prerequisites
 
-### 1. Install Dependencies
-
-```bash
-bun install
-```
-
-### 2. Database Setup
-
-First, make sure you have PostgreSQL running. Then update your `.env` file:
-
-```env
-# Database
-DATABASE_URL="postgresql://username:password@localhost:5432/hsgs_hackathon?schema=public"
-
-# Canvas API
-CANVAS_API_BASE_URL="https://your-canvas-instance.com"
-CANVAS_API_KEY="your_canvas_api_key"
-COURSE_ID="your_default_course_id"
-
-# Application
-PORT=3000
-SYNC_PASSWORD="your_secure_sync_password"
-
-# Cron Settings
-CRON_INTERVAL="*/45 * * * *"
-```
-
-### 3. Database Migration
-
-```bash
-# Push schema to database
-bun run db:push
-
-# Or run migrations (recommended for production)
-bun run db:migrate
-
-# Generate Prisma client
-bun run db:generate
-```
-
-### 4. Run the Application
-
-```bash
-# Development mode (with auto-reload)
-bun run dev
-
-# Production mode
-bun run start
-```
-
-The server will start on `http://localhost:3000`
-
-## API Endpoints
-
-### Health Check
-
-- `GET /api/health` - Check service status
-
-### Users
-
-- `GET /api/users/details/:userId` - Get detailed user information with recommendations
-
-### Rankings (act as user lists returning)
-
-- `GET /api/ranking/:courseId` - Get ranking for specific course
-- `GET /api/ranking` - Get ranking for default course
-
-### Sync
-
-- `POST /api/sync` - Manual sync (requires password)
-- `GET /api/sync/status/:courseId` - Get sync status for course
-- `GET /api/sync/status` - Get sync status for default course
-
-## Database Schema
-
-The system uses the following main entities:
-
-- **User**: Student information with ratings per course/cluster
-- **Question**: Quiz metadata with difficulty ratings
-- **Quiz**: Individual submissions linking users to questions
-- **Course**: Course information
-- **SyncHistory**: Tracking sync operations
-
-## ELO Rating System
-
-### How it works:
-
-1. **Expected Score**: Calculated using standard ELO formula
-2. **K-Factor**: Dynamic based on experience:
-   - Users: `80 * e^(-problems/20) + 30`
-   - Questions: `80 * e^(-submissions/30) + 15`
-3. **Rating Updates**: Both user and question ratings are updated after each submission
-
-### Key Features:
-
-- **Higher user ratings**: More experienced users gain/lose rating more slowly
-- **More submissions on problems**: Problems with many submissions have more stable ratings
-- **Balanced ecosystem**: Ratings naturally balance around skill levels
-
-## Manual Sync
-
-To manually trigger a sync:
-
-```bash
-curl -X POST http://localhost:3000/api/sync \
-  -H "Content-Type: application/json" \
-  -d '{"password": "your_sync_password", "courseId": "optional_course_id"}'
-```
-
-## Problem Recommendations
-
-The system recommends problems based on:
-
-1. **User's current rating in each cluster**
-2. **Unsolved problems only**
-3. **Slight difficulty preference** (user rating + 100)
-4. **Cluster-specific recommendations**
-
-## Development
-
-### Database Commands
-
-```bash
-# View database in browser
-bun run db:studio
-
-# Reset database (development only!)
-bun run db:reset
-
-# Generate client after schema changes
-bun run db:generate
-```
-
-### Project Structure
-
-```
-src/
-├── routes/          # API route handlers
-├── services/        # Business logic services
-├── utils/           # Utility functions
-├── db.ts           # Database client
-└── types.ts        # TypeScript interfaces
-
-prisma/
-└── schema.prisma   # Database schema
-```
+- Bun v1.1.0 or newer
+- PostgreSQL 14 or newer
+- Canvas LMS instance with an API access token
 
 ## Environment Variables
 
-| Variable              | Description                   | Default        |
-| --------------------- | ----------------------------- | -------------- |
-| `DATABASE_URL`        | PostgreSQL connection string  | Required       |
-| `CANVAS_API_BASE_URL` | Canvas LMS API base URL       | Required       |
-| `CANVAS_API_KEY`      | Canvas API access token       | Required       |
-| `COURSE_ID`           | Default Canvas course ID      | Required       |
-| `PORT`                | Server port                   | 3000           |
-| `SYNC_PASSWORD`       | Password for manual sync      | Required       |
-| `CRON_INTERVAL`       | Cron expression for auto sync | `*/45 * * * *` |
+Copy the example configuration to `.env`:
 
-## Canvas Integration
+```bash
+cp .env.example .env
+```
 
-The system integrates with Canvas LMS to:
+Configure the following variables in `.env`:
 
-1. **Fetch quiz data** from specified courses
-2. **Monitor submissions** for rating updates
-3. **Get user profiles** and avatars
-4. **Parse quiz titles** for cluster classification
+| Variable | Description | Default | Required |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string (`postgresql://user:pass@host:5432/dbname`) | None | Yes |
+| `CANVAS_BASE_URL` | Canvas instance URL without trailing slash | None | Yes |
+| `CANVAS_ACCESS_TOKEN` | Canvas LMS API access token | None | Yes |
+| `COURSE_ID` | Default Canvas course identifier to synchronize | None | Yes |
+| `PORT` | HTTP server port | `3001` | No |
+| `NODE_ENV` | Runtime environment (`development`, `production`, `test`) | `development` | No |
+| `SYNC_PASSWORD` | Access key for manual synchronization endpoints (minimum 8 characters) | None | Yes |
+| `CRON_INTERVAL` | Cron expression for automated Canvas synchronization | `*/45 * * * *` | No |
 
-### Quiz Title Format
+## Database Setup
 
-Quizzes should follow this naming pattern for automatic cluster detection:
+1. Push schema directly to the database:
 
-- `[READING][ART 1]`
-- `[LISTENING] [BUSINESS 2]`
-- `[TECHNOLOGY 3]`
+```bash
+bun run db:push
+```
 
-## License
+2. Alternatively, generate and execute formal migrations:
 
-MIT License - see LICENSE file for details.
+```bash
+bun run db:generate
+bun run db:migrate
+```
+
+3. Launch Drizzle Studio to inspect database records in a browser:
+
+```bash
+bun run db:studio
+```
+
+## Admin Account Creation
+
+Create an initial administrator account for accessing protected admin endpoints and the frontend admin dashboard:
+
+```bash
+bun scripts/create-user.ts "Admin Name" "admin@example.com" "SecurePassword123"
+```
+
+## Running the Server
+
+Start in development mode with hot-reloading:
+
+```bash
+bun run dev
+```
+
+Start in production mode:
+
+```bash
+bun run start
+```
+
+The server listens on the configured `PORT` (default: `http://localhost:3001`).
+
+## Running Tests
+
+Execute the automated test suite using Bun test runner:
+
+```bash
+bun test
+```
+
+## API Overview
+
+### Health and Information
+- `GET /api/health`: Health status check.
+- `GET /`: API version, timestamp, and route directory.
+
+### Courses and Settings
+- `GET /api/courses`: List synchronized courses.
+- `GET /api/courses/:courseId/students`: List students enrolled in a course.
+- `GET /api/admin/courses`: List courses with enrollment counts, question statistics, and rating thresholds (requires authentication).
+- `GET /api/admin/courses/:id/settings`: Fetch course display settings and custom thresholds.
+- `PUT /api/admin/courses/:id/settings`: Update quotes, debt display, and custom rating cutoffs.
+
+### Rankings and Sub-Leaderboards
+- `GET /api/ranking/:courseId`: Retrieve ranked student leaderboard for a course.
+- `GET /api/ranking/sub/:id`: Retrieve rankings for a specific sub-leaderboard cohort.
+- `GET /api/admin/sub-leaderboards/course/:courseId`: List sub-leaderboards for a course.
+- `POST /api/admin/sub-leaderboards`: Create a sub-leaderboard with assigned student IDs.
+- `DELETE /api/admin/sub-leaderboards/:id`: Delete a sub-leaderboard.
+
+### Synchronization
+- `POST /api/sync`: Trigger manual Canvas synchronization. Requires JSON body:
+  `{"password": "your_sync_password", "courseId": "optional_course_id"}`
+- `GET /api/sync/status/:courseId`: Retrieve sync status and last run timestamp.
+
+### Authentication
+- `POST /api/auth/sign-in/email`: Better Auth sign-in endpoint.
+- `POST /api/auth/sign-up/email`: Better Auth registration endpoint.
+- `GET /api/auth/get-session`: Verify active session cookie.
+
+## Production Deployment
+
+### Option 1: Systemd Service
+
+1. Create a service file at `/etc/systemd/system/hsgs-backend.service`:
+
+```ini
+[Unit]
+Description=HSGS Hackathon Backend API
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/var/www/hsgs-hackathon-backend
+EnvironmentFile=/var/www/hsgs-hackathon-backend/.env
+ExecStart=/usr/local/bin/bun run index.ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+2. Enable and start the service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable hsgs-backend
+sudo systemctl start hsgs-backend
+```
+
+### Option 2: Docker Container
+
+1. Build the Docker image:
+
+```bash
+docker build -t hsgs-backend .
+```
+
+2. Run the container:
+
+```bash
+docker run -d \
+  --name hsgs-backend \
+  -p 3001:3001 \
+  --env-file .env \
+  --restart unless-stopped \
+  hsgs-backend
+```
+
+### Reverse Proxy Configuration (Nginx)
+
+Route external API traffic through Nginx to the internal Bun process, preserving authorization headers and cookies:
+
+```nginx
+server {
+    listen 80;
+    server_name api.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+## ELO Rating System Details
+
+Ratings adapt after each quiz submission using standard ELO formulas with dynamic K-factors:
+
+- User K-factor: `80 * e^(-submissions / 20) + 30`
+- Question K-factor: `80 * e^(-submissions / 30) + 15`
+
+New participants experience higher initial rating mobility, which stabilizes as their submission volume increases. Questions with fewer submissions adjust difficulty quickly, reaching stability as more students attempt them.
