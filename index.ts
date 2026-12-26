@@ -9,6 +9,12 @@ import { problemRoutes } from "./src/routes/problems.js";
 import { adminApp } from "./src/adminApp.js";
 import { announcementRoutes } from "./src/routes/announcements.js";
 import { startCronJobs, stopCronJobs } from "./src/services/cron.js";
+import {
+  activeSyncCount,
+  drainSyncs,
+  isStopping,
+} from "./src/services/syncLifecycle.js";
+import { db } from "./src/db/index.js";
 import { auth } from "./src/auth.js";
 import { env } from "./src/env.js";
 
@@ -98,24 +104,59 @@ const app = new Elysia()
 
 console.log(`🚀 Server is running at http://localhost:${app.server?.port}`);
 
-// Start cron jobs with initial sync
-startCronJobs()
-  .then(() => {
-    console.log("🎯 Server fully initialized with sync jobs");
-  })
-  .catch((error) => {
-    console.error("❌ Failed to start cron jobs:", error);
-  });
+let interrupts = 0;
+let lastInterrupt = -Infinity;
 
-// Graceful shutdown
+async function shutdown() {
+  // Close admission synchronously before waiting for requests and syncs.
+  const results = await Promise.allSettled([
+    drainSyncs(),
+    stopCronJobs(),
+    app.stop(false),
+  ]);
+  await db.$client.close();
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+  }
+}
+
+function requestShutdown() {
+  if (isStopping()) return;
+  console.log(
+    `\nGraceful shutdown started. Waiting for requests and ${activeSyncCount()} active sync(s). Press Ctrl+C three times in total to force exit.`,
+  );
+  shutdown().then(
+    () => {
+      console.log("Graceful shutdown complete.");
+      process.exit(0);
+    },
+    (error) => {
+      console.error("Shutdown failed:", error);
+      process.exit(1);
+    },
+  );
+}
+
 process.on("SIGINT", () => {
-  console.log("\nShutting down gracefully...");
-  stopCronJobs();
-  process.exit(0);
+  // Under `bun run dev/start` the terminal and the script runner can both
+  // send SIGINT for one keypress. Ignore the immediate forwarded copy.
+  const now = performance.now();
+  if (process.stdin.isTTY && now - lastInterrupt < 30) return;
+  lastInterrupt = now;
+  interrupts++;
+  if (interrupts >= 3) {
+    console.error("Forcing shutdown. Unfinished sync work may be lost.");
+    process.exit(130);
+  }
+  if (interrupts === 2) {
+    console.warn(
+      `Still shutting down. ${activeSyncCount()} active sync(s). Press Ctrl+C once more to force exit.`,
+    );
+  }
+  requestShutdown();
 });
+process.on("SIGTERM", requestShutdown);
 
-process.on("SIGTERM", () => {
-  console.log("\nShutting down gracefully...");
-  stopCronJobs();
-  process.exit(0);
+startCronJobs().catch((error) => {
+  console.error("❌ Failed to start cron jobs:", error);
 });

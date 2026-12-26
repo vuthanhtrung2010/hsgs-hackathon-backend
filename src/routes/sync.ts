@@ -1,14 +1,18 @@
 import { Elysia } from "elysia";
 import { syncCourseSubmissions, syncAllCourses } from "../services/sync.js";
+import { startSync } from "../services/syncLifecycle.js";
 import { env } from "../env.js";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { eq } from "drizzle-orm";
 
 export const syncRoutes = new Elysia({ prefix: "/api/sync" })
-  .post("/", async ({ body }: { body: any }) => {
+  .post("/", async ({ body, status }) => {
     try {
-      const { password, courseId } = body;
+      const { password, courseId } = body as {
+        password: string;
+        courseId: string;
+      };
 
       // Check sync password
       if (password !== env.SYNC_PASSWORD) {
@@ -29,7 +33,9 @@ export const syncRoutes = new Elysia({ prefix: "/api/sync" })
 
       console.log(`Manual sync requested for course: ${targetCourseId}`);
 
-      await syncCourseSubmissions(targetCourseId);
+      const job = startSync(() => syncCourseSubmissions(targetCourseId));
+      if (!job) return status(503, { error: "Server is shutting down" });
+      await job;
 
       return {
         success: true,
@@ -74,9 +80,9 @@ export const syncRoutes = new Elysia({ prefix: "/api/sync" })
     }
   })
 
-  .post("/all", async ({ body }: { body: any }) => {
+  .post("/all", async ({ body, status }) => {
     try {
-      const { password } = body;
+      const { password } = body as { password: string };
 
       // Check sync password
       if (password !== env.SYNC_PASSWORD) {
@@ -88,7 +94,9 @@ export const syncRoutes = new Elysia({ prefix: "/api/sync" })
 
       console.log("Manual sync requested for all courses");
 
-      const result = await syncAllCourses();
+      const job = startSync(syncAllCourses);
+      if (!job) return status(503, { error: "Server is shutting down" });
+      const result = await job;
 
       return {
         message: result.message,

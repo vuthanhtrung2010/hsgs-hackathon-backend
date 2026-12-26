@@ -90,6 +90,18 @@ Start in production mode:
 bun run start
 ```
 
+### Stopping the server
+
+- Press Ctrl+C once to stop accepting requests and scheduling syncs. The server
+  waits for active requests and all running syncs, including every remaining
+  course in a full sync, before closing the database pool and exiting.
+- Press Ctrl+C again while waiting to see the number of active syncs.
+- A third Ctrl+C forces immediate exit with code 130. Unfinished work can be lost.
+
+SIGTERM starts the same graceful shutdown and does not count as a Ctrl+C.
+The server has no automatic force-exit timeout. Allow enough time for syncs
+to finish when configuring a container's stop timeout.
+
 The server listens on the configured `PORT` (default: `http://localhost:3001`).
 
 ## Running Tests
