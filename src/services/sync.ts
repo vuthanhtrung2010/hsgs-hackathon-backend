@@ -1,3 +1,4 @@
+import { reconcileQuizAvailability } from "./quizAvailability.js";
 import { topicRatingChange } from "../utils/ratingHistory.js";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
@@ -14,7 +15,7 @@ import {
 import { parseQuiz, type ParsedQuiz } from "../utils/parseQuiz.js";
 import { updateRatings } from "../utils/elo.js";
 import { env } from "../env.js";
-import type { CanvasSubmission } from "../types.js";
+import type { CanvasQuiz, CanvasSubmission } from "../types.js";
 
 const CONCURRENCY_LIMIT = 5; // Maximum concurrent operations
 
@@ -240,7 +241,7 @@ async function getCachedUserProfile(
  * Bulk upsert questions for better performance with native PostgreSQL onConflictDoUpdate
  */
 async function bulkUpsertQuestions(
-  quizzes: any[],
+  quizzes: CanvasQuiz[],
   courseId: string,
 ): Promise<void> {
   const questionsToUpsert = quizzes
@@ -639,8 +640,11 @@ export async function syncCourseSubmissions(courseId: string): Promise<void> {
     const now = new Date();
 
     // Fetch all quizzes for the course
-    const quizzes = await fetchAllQuizzes(courseId);
-    console.log(`Found ${quizzes.length} quizzes in course ${courseId}`);
+    const catalog = await fetchAllQuizzes(courseId);
+    const { quizzes, previouslyAvailable } = await reconcileQuizAvailability(
+      courseId, catalog, now,
+    );
+    console.log(`Found ${quizzes.length} available quizzes out of ${catalog.length} in course ${courseId}`);
 
     if (quizzes.length === 0) {
       console.log(`No quizzes found for course ${courseId}`);
@@ -703,7 +707,8 @@ export async function syncCourseSubmissions(courseId: string): Promise<void> {
           const submissions = await fetchAllUpdatedSubmissions(
             courseId,
             quiz.id.toString(),
-            lastSync,
+            // A newly available quiz may have attempts older than the course cursor.
+            previouslyAvailable.has(String(quiz.id)) ? lastSync : new Date(0),
           );
 
           if (!submissions.length) {

@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
-import { eq, desc, asc, count } from "drizzle-orm";
+import { and, eq, desc, asc, count } from "drizzle-orm";
 import { requireAdmin } from "../middleware/auth.js";
 
 export const adminRoutes = new Elysia({ prefix: "/api/admin" })
@@ -455,7 +455,10 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
             db
               .select({ count: count() })
               .from(schema.questions)
-              .where(eq(schema.questions.courseId, course.id)),
+              .where(and(
+                eq(schema.questions.courseId, course.id),
+                eq(schema.questions.isAvailable, true),
+              )),
           ]);
 
           return {

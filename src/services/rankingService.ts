@@ -112,18 +112,19 @@ export async function calculateCourseRanking(
 
   const courseName = realCourse.name || `Course ${realCourse.id}`;
 
+  const availableQuestions = and(
+    eq(schema.questions.courseId, realCourse.id),
+    eq(schema.questions.isAvailable, true),
+  );
   const submissionWhere = filterStudentIds
-    ? and(
-        eq(schema.questions.courseId, realCourse.id),
-        inArray(schema.users.studentId, filterStudentIds),
-      )
-    : eq(schema.questions.courseId, realCourse.id);
+    ? and(availableQuestions, inArray(schema.users.studentId, filterStudentIds))
+    : availableQuestions;
 
   // Get total question count for this course (to detect course completion per student)
   const [questionCountRow] = await db
     .select({ value: count() })
     .from(schema.questions)
-    .where(eq(schema.questions.courseId, realCourse.id));
+    .where(availableQuestions);
   const totalCourseQuestions = Number(questionCountRow?.value ?? 0);
 
   // Get last 5 recent submissions for the course (optionally filtered by student IDs)
@@ -151,7 +152,7 @@ export async function calculateCourseRanking(
   const usersWithCourseQuizzes = users.map((u) => ({
     ...u,
     courseQuizzes: u.quizzes.filter(
-      (q) => q.question.courseId === realCourse.id,
+      (q) => q.question.courseId === realCourse.id && q.question.isAvailable,
     ),
   }));
 

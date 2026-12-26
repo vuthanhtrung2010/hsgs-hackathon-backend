@@ -68,6 +68,23 @@ bun run db:migrate
 bun run db:studio
 ```
 
+### Quiz availability
+
+Apply migration `0004_quiz_availability` with `bun run db:migrate` before
+starting the updated backend. The first successful course sync refreshes
+existing questions. No rating rebuild or deletion is needed.
+
+Each full Canvas quiz listing controls the course's public problem library,
+recommendations, unsolved exercises and leaderboard completion counts. Sync
+hides unpublished, override-only, locked, expired, future and removed quizzes.
+A teacher token's missing `participate_as_student` permission alone does not
+hide a quiz. Dates are evaluated at sync time. Canvas still enforces individual
+enrollment, prerequisites and other student-specific access rules.
+
+Previously stored submissions and ratings remain available as history.
+When a quiz reopens, sync requests its full submission history and skips
+attempts that are already stored.
+
 ## Admin Account Creation
 
 Create an initial administrator account for accessing protected admin endpoints and the frontend admin dashboard:

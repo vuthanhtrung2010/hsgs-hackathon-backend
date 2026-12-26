@@ -33,7 +33,10 @@ export async function getRecommendationsForUser(
     user?.quizzes.map((q) => q.question.quizId) || [];
 
   // Find unsolved problems
-  const whereConditions = [eq(schema.questions.courseId, courseId)];
+  const whereConditions = [
+    eq(schema.questions.courseId, courseId),
+    eq(schema.questions.isAvailable, true),
+  ];
   if (solvedQuizIds.length > 0) {
     whereConditions.push(notInArray(schema.questions.quizId, solvedQuizIds));
   }
@@ -98,7 +101,10 @@ export async function getBalancedRecommendationsForUser(
   const userRating = users.length > 0 && users[0] ? users[0].rating : 1500;
 
   // Find unsolved problems
-  const whereConditions = [eq(schema.questions.courseId, courseId)];
+  const whereConditions = [
+    eq(schema.questions.courseId, courseId),
+    eq(schema.questions.isAvailable, true),
+  ];
   if (solvedQuizIds.length > 0) {
     whereConditions.push(notInArray(schema.questions.quizId, solvedQuizIds));
   }

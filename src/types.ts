@@ -46,6 +46,12 @@ export interface CanvasQuiz {
   id: number;
   title: string;
   points_possible: number;
+  published: boolean;
+  locked_for_user?: boolean;
+  lock_info?: { missing_permission?: string } | null;
+  only_visible_to_overrides?: boolean;
+  unlock_at?: string | null;
+  lock_at?: string | null;
 }
 
 export interface CanvasSubmission {

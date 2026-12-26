@@ -1,15 +1,15 @@
 import { Elysia } from "elysia";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
-import { asc, desc, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { env } from "../env.js";
 
 export const problemRoutes = new Elysia({ prefix: "/api/problems" }).get(
   "/",
   async () => {
     try {
-      // Get all questions (problems)
       const questions = await db.query.questions.findMany({
+        where: eq(schema.questions.isAvailable, true),
         orderBy: [
           asc(schema.questions.courseId),
           desc(schema.questions.rating),

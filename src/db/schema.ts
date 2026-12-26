@@ -45,6 +45,7 @@ export const questions = pgTable(
     id: serial("id").primaryKey(),
     quizId: text("quizId").notNull(),
     quizName: text("quizName").notNull(),
+    isAvailable: boolean("isAvailable").notNull().default(true),
     courseId: text("courseId").notNull(),
     types: text("types")
       .array()

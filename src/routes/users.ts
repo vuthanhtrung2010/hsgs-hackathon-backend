@@ -234,7 +234,10 @@ export const userRoutes = new Elysia({ prefix: "/api/users" })
         const [allQuestions, courses] = await Promise.all([
           courseIds.length > 0
             ? db.query.questions.findMany({
-                where: inArray(schema.questions.courseId, courseIds),
+                where: and(
+                  inArray(schema.questions.courseId, courseIds),
+                  eq(schema.questions.isAvailable, true),
+                ),
                 orderBy: [
                   asc(schema.questions.courseId),
                   asc(schema.questions.rating),

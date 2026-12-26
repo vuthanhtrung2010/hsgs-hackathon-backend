@@ -183,6 +183,18 @@ export async function fetchAllQuizzes(courseId: string): Promise<CanvasQuiz[]> {
     }
 
     const quizzes = (await response.json()) as CanvasQuiz[];
+    // Do not reconcile a malformed response as an empty or unpublished catalog.
+    if (
+      !Array.isArray(quizzes) ||
+      quizzes.some(
+        (q) =>
+          !Number.isInteger(q?.id) ||
+          typeof q.published !== "boolean" ||
+          typeof q.title !== "string",
+      )
+    ) {
+      throw new Error(`Invalid quiz catalog for course ${courseId} on page ${page}`);
+    }
     allQuizzes = allQuizzes.concat(quizzes);
 
     const linkHeader = response.headers.get("link");
