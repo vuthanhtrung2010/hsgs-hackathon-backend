@@ -1,3 +1,4 @@
+import { topicRatingChange } from "../utils/ratingHistory.js";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { eq, and, inArray, sql } from "drizzle-orm";
@@ -36,7 +37,7 @@ async function updateTopicRatings(
   try {
     // Calculate rating change based on accuracy
     // Higher accuracy = higher rating, lower accuracy = lower rating
-    const baseRatingChange = Math.round((accuracy - 0.5) * 100); // Simple linear model
+    const baseRatingChange = topicRatingChange(accuracy);
 
     console.log(
       `📊 Updating ${topics.length} topics for user ${studentId} with change ${baseRatingChange > 0 ? "+" : ""}${baseRatingChange}`,
@@ -71,6 +72,7 @@ async function updateTopicRatings(
       });
   } catch (error) {
     console.error(`Error updating topic ratings for user ${studentId}:`, error);
+    throw error;
   }
 }
 
@@ -347,7 +349,8 @@ async function processBulkSubmissions(
       !submission.finished_at ||
       submission.workflow_state !== "complete" ||
       submission.score == null ||
-      submission.quiz_points_possible == null
+      submission.quiz_points_possible == null ||
+      submission.quiz_points_possible <= 0
     ) {
       continue;
     }
@@ -462,7 +465,6 @@ async function processBulkSubmissions(
 
     try {
       const batchResult = await db.transaction(async (tx) => {
-        const quizRecords = [];
         const userUpdates = [];
         let batchRatingChange = 0;
         let batchValidSubmissions = 0;
@@ -484,10 +486,11 @@ async function processBulkSubmissions(
               `⚠️  Zero accuracy detected: User ${studentId} scored ${submission.score}/${submission.quiz_points_possible} on quiz ${quizId}`,
             );
           }
-          if (isNaN(userAccuracy)) {
+          if (!Number.isFinite(userAccuracy) || submission.quiz_points_possible! <= 0) {
             console.log(
-              `🚨 NaN accuracy detected: User ${studentId} scored ${submission.score}/${submission.quiz_points_possible} on quiz ${quizId}`,
+              `🚨 Invalid accuracy detected: User ${studentId} scored ${submission.score}/${submission.quiz_points_possible} on quiz ${quizId}`,
             );
+            continue;
           }
 
           console.log(
@@ -511,6 +514,20 @@ async function processBulkSubmissions(
             );
           }
 
+          // Only the transaction that stored this first attempt can award ratings.
+          const [inserted] = await tx.insert(schema.quizzes).values({
+            userId: user.id,
+            questionId: question.id,
+            submissionId: submission.id.toString(),
+            score: submission.score!,
+            maxScore: submission.quiz_points_possible!,
+            submittedAt: new Date(submission.finished_at!),
+            ratingChange,
+            createdAt: new Date(),
+          }).onConflictDoNothing().returning({ id: schema.quizzes.id });
+
+          if (!inserted) continue;
+
           await updateTopicRatings(
             tx,
             user.id,
@@ -520,17 +537,6 @@ async function processBulkSubmissions(
             userAccuracy,
           );
 
-          quizRecords.push({
-            userId: user.id,
-            questionId: question.id,
-            submissionId: submission.id.toString(),
-            score: submission.score!,
-            maxScore: submission.quiz_points_possible!,
-            submittedAt: new Date(submission.finished_at!),
-            ratingChange,
-            createdAt: new Date(),
-          });
-
           userUpdates.push({
             id: user.id,
             newRating: newUserRating,
@@ -538,16 +544,7 @@ async function processBulkSubmissions(
 
           batchRatingChange += newQuestionRating - question.rating;
           batchValidSubmissions++;
-
-          userMap.set(studentId, { ...user, rating: newUserRating });
         }
-
-        if (quizRecords.length === 0) {
-          return { ratingChange: 0, validCount: 0 };
-        }
-
-        // Bulk insert quizzes
-        await tx.insert(schema.quizzes).values(quizRecords).onConflictDoNothing();
 
         // Sort user updates by ID to enforce deterministic lock ordering
         userUpdates.sort((a, b) => a.id - b.id);

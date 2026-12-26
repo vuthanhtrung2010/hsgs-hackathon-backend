@@ -1,3 +1,4 @@
+import { replayRatings } from "../utils/ratingHistory.js";
 import { Elysia } from "elysia";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
@@ -329,148 +330,7 @@ export const userRoutes = new Elysia({ prefix: "/api/users" })
         }
         const courseInfo = courseData[u.courseId]!;
 
-        // Sort quizzes by submission date to track rating progression
-        const sortedQuizzes = [...u.quizzes].sort(
-          (a, b) =>
-            new Date(a.submittedAt).getTime() -
-            new Date(b.submittedAt).getTime(),
-        );
-
-        // Get all TopicRating entries for this user in this course
-        const topicRatings = await db.query.topicRatings.findMany({
-          where: and(
-            eq(schema.topicRatings.userId, u.id),
-            eq(schema.topicRatings.courseId, u.courseId),
-          ),
-          orderBy: [asc(schema.topicRatings.updatedAt)],
-        });
-
-        // Build rating changes history based on quiz submission times and topic rating updates
-        if (topicRatings.length > 0) {
-          const ratingChangesByDate: Map<
-            string,
-            {
-              date: Date;
-              topicRatings: {
-                topic: string;
-                rating: number;
-                submissionCount: number;
-              }[];
-            }
-          > = new Map();
-
-          for (const quiz of sortedQuizzes) {
-            const dateKey = quiz.submittedAt.toISOString();
-            if (!ratingChangesByDate.has(dateKey)) {
-              ratingChangesByDate.set(dateKey, {
-                date: quiz.submittedAt,
-                topicRatings: [],
-              });
-            }
-          }
-
-          let currentTopicRatings: {
-            topic: string;
-            rating: number;
-            submissionCount: number;
-          }[] = [];
-
-          for (const topicRating of topicRatings) {
-            const dateKey = topicRating.updatedAt.toISOString();
-
-            const existingIndex = currentTopicRatings.findIndex(
-              (tr) => tr.topic === topicRating.topic,
-            );
-            if (existingIndex >= 0) {
-              currentTopicRatings[existingIndex] = {
-                topic: topicRating.topic,
-                rating: topicRating.rating,
-                submissionCount: topicRating.submissionCount,
-              };
-            } else {
-              currentTopicRatings.push({
-                topic: topicRating.topic,
-                rating: topicRating.rating,
-                submissionCount: topicRating.submissionCount,
-              });
-            }
-
-            if (!ratingChangesByDate.has(dateKey)) {
-              ratingChangesByDate.set(dateKey, {
-                date: topicRating.updatedAt,
-                topicRatings: [...currentTopicRatings],
-              });
-            } else {
-              ratingChangesByDate.get(dateKey)!.topicRatings = [
-                ...currentTopicRatings,
-              ];
-            }
-          }
-
-          const sortedDates = Array.from(ratingChangesByDate.values()).sort(
-            (a, b) => a.date.getTime() - b.date.getTime(),
-          );
-
-          for (const entry of sortedDates) {
-            if (entry.topicRatings.length > 0) {
-              let totalRatingSum = 0;
-              let totalSubmissions = 0;
-
-              for (const tr of entry.topicRatings) {
-                totalRatingSum += tr.rating * tr.submissionCount;
-                totalSubmissions += tr.submissionCount;
-              }
-
-              const weightedAvgRating =
-                totalSubmissions > 0
-                  ? Math.round(totalRatingSum / totalSubmissions)
-                  : 1500;
-
-              courseInfo.ratingChanges.push({
-                date: entry.date.toISOString(),
-                rating: weightedAvgRating,
-              });
-            }
-          }
-        } else {
-          // Fallback to type ratings progression
-          const typeRatingsProgression: Record<string, number[]> = {};
-
-          for (let i = 0; i < sortedQuizzes.length; i++) {
-            const quiz = sortedQuizzes[i]!;
-            const question = quiz.question;
-
-            for (const type of question.types) {
-              if (!typeRatingsProgression[type]) {
-                typeRatingsProgression[type] = [];
-              }
-              typeRatingsProgression[type].push(question.rating);
-            }
-
-            const typeAverages: number[] = [];
-            for (const [, ratings] of Object.entries(
-              typeRatingsProgression,
-            )) {
-              if (ratings.length > 0) {
-                const typeAverage =
-                  ratings.reduce((sum, rating) => sum + rating, 0) /
-                  ratings.length;
-                typeAverages.push(typeAverage);
-              }
-            }
-
-            const averageClusterRating =
-              typeAverages.length > 0
-                ? typeAverages.reduce((sum, avg) => sum + avg, 0) /
-                  typeAverages.length
-                : 1500;
-
-            courseInfo.ratingChanges.push({
-              date: quiz.submittedAt.toISOString(),
-              rating: Math.round(averageClusterRating),
-            });
-          }
-        }
+        courseInfo.ratingChanges = replayRatings(u.quizzes).history;
 
         // Get topic ratings for this user from database
         const userTopicRatings = await db.query.topicRatings.findMany({
@@ -511,18 +371,7 @@ export const userRoutes = new Elysia({ prefix: "/api/users" })
         courseInfo.clusters = skillsClusters;
         courseInfo.quizzesCompleted = u.quizzes.length;
 
-        const courseTopicRatings = await db.query.topicRatings.findMany({
-          where: and(
-            eq(schema.topicRatings.userId, u.id),
-            eq(schema.topicRatings.courseId, u.courseId),
-          ),
-        });
-
-        if (courseTopicRatings.length > 0) {
-          const ratings = courseTopicRatings.map((tr) => tr.rating);
-          courseInfo.minRating = Math.min(...ratings);
-          courseInfo.maxRating = Math.max(...ratings);
-        } else if (courseInfo.ratingChanges.length > 0) {
+        if (courseInfo.ratingChanges.length > 0) {
           const ratings = courseInfo.ratingChanges.map((rc) => rc.rating);
           courseInfo.minRating = Math.min(...ratings);
           courseInfo.maxRating = Math.max(...ratings);

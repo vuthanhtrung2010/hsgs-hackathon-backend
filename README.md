@@ -211,3 +211,34 @@ Ratings adapt after each quiz submission using standard ELO formulas with dynami
 - Question K-factor: `80 * e^(-submissions / 30) + 15`
 
 New participants experience higher initial rating mobility, which stabilizes as their submission volume increases. Questions with fewer submissions adjust difficulty quickly, reaching stability as more students attempt them.
+
+## Rebuild profile and leaderboard ratings
+
+Deploy the updated backend to every instance first. Profile history is calculated
+from stored first attempts in submission order when the profile is requested.
+There is no history table to clear. Deploy the updated frontend for quiz names
+and the first rating change.
+
+To repair stored topic ratings across all courses, run these commands in the
+**backend** directory or running backend container with the intended
+`DATABASE_URL`. Confirm the database target and take a restorable snapshot
+before applying changes. Pause scheduled and manual Canvas sync during repair.
+
+1. Run `bun run ratings:rebuild` for a read-only preview. Check the quiz count
+   against the expected dataset. Review the counts of topic rows to insert,
+   update, and remove. Stop if the quiz data is incomplete or the changes are
+   unexpected.
+2. Run `bun run ratings:rebuild --apply` once. This recalculates topic ratings
+   and counts using stored scores and **current** quiz tags. It removes obsolete
+   topic rows for learner-course records with stored quizzes. Records with zero
+   quizzes keep their topic rows, counted in `preservedWithoutQuizzes`.
+3. Repeat `bun run ratings:rebuild`. Expect `learnerCoursesChanged`, `insert`,
+   `update`, and `remove` to be zero. Check a profile and the corresponding
+   course leaderboard before resuming sync.
+
+The write runs in one transaction and blocks writes to the source tables
+while it runs. A lock timeout or invalid source data aborts the transaction.
+Investigate the error and repeat the preview before retrying. To undo a
+committed repair, restore the affected topic rows from the pre-repair backup.
+The command leaves quizzes, scores, user and question Elo, and Canvas sync
+state untouched. It cannot recover missing attempts or historical tag edits.

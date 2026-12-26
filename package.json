@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun run --watch index.ts",
     "start": "bun run index.ts",
+    "ratings:rebuild": "bun scripts/rebuild-ratings.ts",
     "db:generate": "bun x drizzle-kit generate",
     "db:push": "bun x drizzle-kit push",
     "db:migrate": "bun x drizzle-kit migrate",
